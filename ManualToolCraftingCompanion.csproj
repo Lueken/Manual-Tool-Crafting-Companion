@@ -1,0 +1,149 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Build harness copied from the-marginalia-conjunction (workshop standard, adapted
+    from Maltiez's official VS mod template). See vs-workshop/MOD-TEMPLATE.md.
+      - net10.0 (VS 1.22 targets net10)
+      - no VSImGui (code-only interop mod, no UI)
+      - modinfo.json generated from the metadata below (single source of truth)
+      - F5 debugging via Properties/launchSettings.json
+      - Release/dev zips packaged into Releases/
+    This mod has NO assets — it is a pure Harmony interop patch over ManualToolCrafting.
+  -->
+
+  <!-- Mod info — the single source of truth; modinfo.json is generated from this -->
+  <PropertyGroup>
+    <ModName>Manual Tool Crafting Companion</ModName>
+    <ModType>code</ModType>
+    <ModVersion>0.1.0</ModVersion>
+    <ModId>mtccompanion</ModId>
+    <Description>Companion patch for Manual Tool Crafting. MTC disables the grid recipe of every tool-tagged item, but its hold-to-craft mechanic can only rebuild tools that have a toolhead to hold. Headless tools (wooden tongs, slings, early bows, walking sticks, shields, sewing needles, and more across many mods) become permanently uncraftable. This companion runs after MTC's remover and re-enables exactly the recipes it over-removed — tool-tagged outputs with no toolhead ingredient — leaving genuine toolhead tools as hold-to-craft only. Zero hardcoded mod lists, so it covers current and future content automatically. Config force-keep and force-drop overrides included. Built with SaltyWater's blessing.</Description>
+    <Side>universal</Side>
+    <RequiredOnClient>true</RequiredOnClient>
+    <RequiredOnServer>true</RequiredOnServer>
+  </PropertyGroup>
+
+  <!-- Authors -->
+  <ItemGroup>
+    <ModInfoAuthors Include="Venah" />
+  </ItemGroup>
+
+  <!--
+    Dependencies: game only. ManualToolCrafting is intentionally NOT a hard dependency
+    so this mod loads (and cleanly no-ops with a single log warning) when MTC is absent
+    or renames its internals. MTC is detected at runtime via Harmony loose binding.
+  -->
+  <ItemGroup>
+    <Dependencies Include="game" Version="*" />
+  </ItemGroup>
+
+  <!-- Project settings -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <PathMap>$(MSBuildProjectDirectory)=./</PathMap>
+    <DeterministicSourcePaths>false</DeterministicSourcePaths>
+  </PropertyGroup>
+
+  <!-- Loading local (per-machine, gitignored) settings file -->
+  <Import Project="Properties\localSettings.props" Condition="Exists('Properties\localSettings.props')" />
+
+  <!-- Paths -->
+  <PropertyGroup>
+    <ProjectDir>$(MSBuildProjectDirectory)</ProjectDir>
+    <OutputDir>bin\$(Configuration)\Mods</OutputDir>
+    <OutputPath>$(OutputDir)\$(ModId)</OutputPath>
+    <AssetsDir>$(ProjectDir)\resources\assets</AssetsDir>
+    <ModIconFile>$(ProjectDir)\resources\modicon.png</ModIconFile>
+    <ReleasesDir>$(ProjectDir)\Releases</ReleasesDir>
+    <ReleaseFile>$(ModId)_$(ModVersion)</ReleaseFile>
+    <ReleasePath>$(ReleasesDir)\$(ReleaseFile).zip</ReleasePath>
+    <ReleasePathDev>$(ReleasesDir)\$(ReleaseFile)_dev.zip</ReleasePathDev>
+    <ExternalLibDir>$(ProjectDir)\external</ExternalLibDir>
+    <GameDirectory Condition="'$(GameDirectory)' == ''">$(VINTAGE_STORY)</GameDirectory>
+  </PropertyGroup>
+
+  <!-- Startup settings (consumed by Properties/launchSettings.json) -->
+  <PropertyGroup>
+    <DataFolder>$(AppData)\$(DataFolderName)</DataFolder>
+    <AditionalModsFolder>$(AppData)\$(DataFolderName)\Mods</AditionalModsFolder>
+    <WorldName>test_$(ModId)</WorldName>
+    <ModDir>$(ProjectDir)\$(OutputDir)</ModDir>
+    <EnterWorldCommand Condition="'$(EnterWorldOnStartup)' == 'true'">"-o" "$(WorldName)"</EnterWorldCommand>
+  </PropertyGroup>
+
+  <!-- References -->
+  <ItemGroup>
+    <Reference Include="VintagestoryLib" HintPath="$(GameDirectory)/VintagestoryLib.dll" Private="false" />
+    <Reference Include="VintagestoryAPI" HintPath="$(GameDirectory)/VintagestoryAPI.dll" Private="false" />
+    <Reference Include="VSSurvivalMod" HintPath="$(GameDirectory)/Mods/VSSurvivalMod.dll" Private="false" />
+    <Reference Include="VSEssentials" HintPath="$(GameDirectory)/Mods/VSEssentials.dll" Private="false" />
+    <Reference Include="VSCreativeMod" HintPath="$(GameDirectory)/Mods/VSCreativeMod.dll" Private="false" />
+    <Reference Include="Newtonsoft.Json" HintPath="$(GameDirectory)/Lib/Newtonsoft.Json.dll" Private="false" />
+    <Reference Include="0Harmony" HintPath="$(GameDirectory)/Lib/0Harmony.dll" Private="false" />
+    <Reference Include="$(ExternalLibDir)/**/*.dll" Private="false" Condition="'$(ExternalLibDir)' != '' and Exists('$(ExternalLibDir)')" />
+  </ItemGroup>
+
+  <!-- Generate the per-machine settings file on first build, then ask for a rerun -->
+  <Target Name="EnsureSettingsJson" BeforeTargets="ModInfo" Condition="!Exists('Properties\localSettings.props')">
+    <MakeDir Directories="Properties" />
+    <WriteLinesToFile File="Properties\localSettings.props" Overwrite="true" Lines="&lt;Project&gt;&#xD;&#xA;  &lt;PropertyGroup&gt;&#xD;&#xA;    &lt;DataFolderName&gt;VintagestoryData&lt;/DataFolderName&gt;&#xD;&#xA;    &lt;GameDirectory&gt;&lt;/GameDirectory&gt;&#xD;&#xA;    &lt;PackageDevBuild&gt;false&lt;/PackageDevBuild&gt;&#xD;&#xA;    &lt;EnterWorldOnStartup&gt;false&lt;/EnterWorldOnStartup&gt;&#xD;&#xA;  &lt;/PropertyGroup&gt;&#xD;&#xA;&lt;/Project&gt;" />
+    <Error Text="Local settings file was missing — generated Properties/localSettings.props. Run the build again." />
+  </Target>
+
+  <!-- Force a full recompile so the game reloads fresh code every build -->
+  <Target Name="ForceRebuild" BeforeTargets="BeforeBuild">
+    <Touch Files="@(Compile)" AlwaysCreate="true" />
+  </Target>
+
+  <!-- Generate modinfo.json into the build output from the metadata above -->
+  <Target Name="ModInfo" BeforeTargets="CopyFilesToOutput">
+    <PropertyGroup>
+      <ModInfo>
+{
+  "type": "$(ModType)",
+  "name": "$(ModName)",
+  "modid": "$(ModId)",
+  "version": "$(ModVersion)",
+
+  "description": "$(Description)",
+  "authors": [ @(ModInfoAuthors->'"%(Identity)"', ', ') ],
+
+  "dependencies": {
+    @(Dependencies->'"%(Identity)": "%(Version)"', ', ')
+  },
+
+  "side" : "$(Side)",
+  "requiredOnClient": $(RequiredOnClient),
+  "requiredOnServer": $(RequiredOnServer)
+}
+      </ModInfo>
+    </PropertyGroup>
+    <RemoveDir Directories="$(OutputDir)" />
+    <Message Text="Generating modinfo.json" Importance="high" />
+    <WriteLinesToFile File="$(OutputPath)/modinfo.json" Lines="$(ModInfo)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+
+  <!-- Link (or copy) modicon into the output. No assets folder — code-only mod. -->
+  <Target Name="CopyFilesToOutput" AfterTargets="ModInfo" BeforeTargets="BeforeBuild">
+    <Copy SourceFiles="$(ModIconFile)" DestinationFolder="$(OutputPath)" Condition="Exists('$(ModIconFile)')" />
+  </Target>
+
+  <!-- Package a release zip on Release builds -->
+  <Target Name="ZipFiles" AfterTargets="Build" Condition=" '$(Configuration)' == 'Release' ">
+    <Message Text="Packaging into '$(ReleaseFile)'" Importance="high" />
+    <MakeDir Directories="$(ReleasesDir)" />
+    <Delete Files="$(ReleasePath)" />
+    <ZipDirectory SourceDirectory="$(OutputPath)" DestinationFile="$(ReleasePath)" />
+  </Target>
+  <!-- Package a dev zip on Debug builds when explicitly opted in -->
+  <Target Name="ZipFilesDev" AfterTargets="Build" Condition=" '$(Configuration)' == 'Debug' and '$(PackageDevBuild)' == 'true' ">
+    <Message Text="Packaging dev build into '$(ReleaseFile)_dev'" Importance="high" />
+    <MakeDir Directories="$(ReleasesDir)" />
+    <Delete Files="$(ReleasePathDev)" />
+    <ZipDirectory SourceDirectory="$(OutputPath)" DestinationFile="$(ReleasePathDev)" />
+  </Target>
+
+</Project>

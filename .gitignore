@@ -1,0 +1,23 @@
+# Build output
+bin/
+obj/
+*.user
+*.suo
+
+# Per-machine settings (generated on first build)
+Properties/localSettings.props
+
+# Release artifacts — attached to GitHub Releases, not committed
+Releases/
+mtccompanion_*.zip
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
